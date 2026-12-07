@@ -1602,7 +1602,8 @@ class ClaudeChatSession implements ChatSession {
   }
 }
 
-type UserContent = SDKUserMessage["message"]["content"];
+// MessageParam is a user|assistant|system union; narrow so blocks can be images.
+type UserContent = Extract<SDKUserMessage["message"], { role: "user" }>["content"];
 
 /** Build the SDK user-message content for a prompt: a bare string when there
  * are no images, otherwise an array of text + base64 image content blocks (the

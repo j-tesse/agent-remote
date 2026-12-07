@@ -793,8 +793,9 @@ wss.on("connection", (ws: WebSocket, user: string) => {
             if (!ok) return send({ type: "error", message: `No ./${RESTART_SCRIPT} in this folder.` });
             try {
               const info = manager.start("terminal", { cwd });
-              // PTY buffers it until the shell's rc has run.
-              manager.input(info.id, `./${RESTART_SCRIPT}\r`);
+              // PTY buffers it until the shell's rc has run. `exit` ends the tab
+              // (exited, kept) with the script's status once it finishes.
+              manager.input(info.id, `./${RESTART_SCRIPT}; exit\r`);
               markFolderActive(cwd);
             } catch (err) {
               send({ type: "error", message: (err as Error).message });
