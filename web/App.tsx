@@ -151,9 +151,6 @@ const SPARKLE_ICON =
   "M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z";
 // The Greek letter π (bar + two legs).
 const PI_ICON = "M4 5h16v3H4zM6.5 8h3v11h-3zM14.5 8h3v11h-3z";
-// Material `restart_alt` — runs the folder's `./restart.sh`.
-const RESTART_ICON =
-  "M12 5V2L8 6l4 4V7c3.31 0 6 2.69 6 6 0 2.97-2.17 5.43-5 5.91v2.02c3.95-.49 7-3.85 7-7.93 0-4.42-3.58-8-8-8zm-6 8c0-1.65.67-3.15 1.76-4.24L6.34 7.34A7.957 7.957 0 0 0 4 13c0 4.08 3.05 7.44 7 7.93v-2.02c-2.83-.48-5-2.94-5-5.91z";
 // Material `smart_toy` (robot head) — the optional LLM UI assistant.
 const ROBOT_ICON =
   "M20 9V7c0-1.1-.9-2-2-2h-3c0-1.66-1.34-3-3-3S9 3.34 9 5H6c-1.1 0-2 .9-2 2v2c-1.66 0-3 1.34-3 3s1.34 3 3 3v4c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-4c1.66 0 3-1.34 3-3s-1.34-3-3-3zM7.5 11.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S9.83 13 9 13s-1.5-.67-1.5-1.5zM16 17H8v-2h8v2zm-1-4c-.83 0-1.5-.67-1.5-1.5S14.17 10 15 10s1.5.67 1.5 1.5S15.83 13 15 13z";
@@ -749,8 +746,79 @@ function Workspace({
   const assistantLongPress = () => {
     cancelAssistantPress();
     assistantPressOpened.current = true;
+    // The hold may already have started selecting neighbouring text.
+    window.getSelection()?.removeAllRanges();
     openAssistantDialog();
   };
+  // `user-select:none` on the button alone doesn't stop a long-press selecting
+  // the surrounding header text, so block selection page-wide while held.
+  const blockSelect = (e: Event) => e.preventDefault();
+  const holdNoSelect = () => {
+    document.addEventListener("selectstart", blockSelect);
+    const release = () => {
+      document.removeEventListener("selectstart", blockSelect);
+      document.removeEventListener("pointerup", release);
+      document.removeEventListener("pointercancel", release);
+    };
+    document.addEventListener("pointerup", release);
+    document.addEventListener("pointercancel", release);
+  };
+
+  // Terminal button: tap = new terminal, long-press/right-click = ./restart.sh.
+  const terminalPress = useRef<number | undefined>(undefined);
+  const terminalPressFired = useRef(false);
+  const cancelTerminalPress = () => {
+    window.clearTimeout(terminalPress.current);
+    terminalPress.current = undefined;
+  };
+  const runRestart = () => {
+    cancelTerminalPress();
+    terminalPressFired.current = true;
+    window.getSelection()?.removeAllRanges();
+    if (activeFolder !== null) client.runRestart(activeFolder);
+  };
+  const terminalButton = (h: HarnessInfo) => (
+    <button
+      key={h.id}
+      className="header-icon-button"
+      onPointerDown={
+        hasRestart
+          ? () => {
+              holdNoSelect();
+              terminalPressFired.current = false;
+              cancelTerminalPress();
+              terminalPress.current = window.setTimeout(runRestart, ASSISTANT_LONG_PRESS_MS);
+            }
+          : undefined
+      }
+      onPointerUp={cancelTerminalPress}
+      onPointerLeave={cancelTerminalPress}
+      onPointerCancel={cancelTerminalPress}
+      onContextMenu={
+        hasRestart
+          ? (e) => {
+              e.preventDefault();
+              if (!terminalPressFired.current) runRestart();
+            }
+          : undefined
+      }
+      onClick={() => {
+        if (terminalPressFired.current) {
+          terminalPressFired.current = false;
+          return;
+        }
+        if (activeFolder !== null) client.start(h.id, activeFolder);
+      }}
+      title={
+        hasRestart
+          ? `New ${h.name} session — long-press (or right-click) to run ./restart.sh`
+          : `New ${h.name} session`
+      }
+      aria-label={`New ${h.name} session`}
+    >
+      <HarnessGlyph id={h.id} name={h.name} />
+    </button>
+  );
 
   /** Patch one capability and apply it: at once for checkboxes, debounced for
    * the free-text boxes. */
@@ -1037,18 +1105,6 @@ function Workspace({
                     <Icon path={SELECT_ICON} />
                   </button>
                 )}
-                {hasRestart && (
-                  <button
-                    className="header-icon-button"
-                    onClick={() => {
-                      if (window.confirm(`Run ./restart.sh in ${displayPath(activeFolder, home)}?`))
-                        client.runRestart(activeFolder);
-                    }}
-                    title="Run ./restart.sh (opens a terminal tab)"
-                  >
-                    <Icon path={RESTART_ICON} />
-                  </button>
-                )}
                 {/* Optional LLM assistant: enabled → accent; enabled but the
                     endpoint is down → red; off → neutral. Chat sessions only. */}
                 {activeIsChat && (
@@ -1061,6 +1117,7 @@ function Workspace({
                         : ""
                     }`}
                     onPointerDown={() => {
+                      holdNoSelect();
                       assistantPressOpened.current = false;
                       cancelAssistantPress();
                       assistantPress.current = window.setTimeout(
@@ -1131,19 +1188,7 @@ function Workspace({
                         <Icon path={COCREATE_ICON} />
                       </button>
                     )}
-                    {harnesses
-                      .filter((h) => h.id === QUICK_HARNESS_ID)
-                      .map((h) => (
-                        <button
-                          key={h.id}
-                          className="header-icon-button"
-                          onClick={() => client.start(h.id, activeFolder)}
-                          title={`New ${h.name} session`}
-                          aria-label={`New ${h.name} session`}
-                        >
-                          <HarnessGlyph id={h.id} name={h.name} />
-                        </button>
-                      ))}
+                    {harnesses.filter((h) => h.id === QUICK_HARNESS_ID).map(terminalButton)}
                   </>
                 ) : (
                   // Narrow: [+] holds the coding agents + Files; Terminal is
@@ -1200,19 +1245,7 @@ function Workspace({
                         </div>
                       )}
                     </div>
-                    {harnesses
-                      .filter((h) => h.id === QUICK_HARNESS_ID)
-                      .map((h) => (
-                        <button
-                          key={h.id}
-                          className="header-icon-button"
-                          onClick={() => client.start(h.id, activeFolder)}
-                          title={`New ${h.name} session`}
-                          aria-label={`New ${h.name} session`}
-                        >
-                          <HarnessGlyph id={h.id} name={h.name} />
-                        </button>
-                      ))}
+                    {harnesses.filter((h) => h.id === QUICK_HARNESS_ID).map(terminalButton)}
                   </>
                 )}
               </div>
