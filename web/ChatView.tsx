@@ -2005,6 +2005,26 @@ export function ChatView({
     resizePending.current = true;
   }, [state.draft, draft]);
 
+  // --- Manual auto-PR trigger under a finished turn (auto-PR off) ----------
+  // Latched to the turn's last message id: pressing hides it for that turn
+  // only; the next settled turn has a new id, so it comes back.
+  const [autoPrRunFor, setAutoPrRunFor] = useState<string | null>(null);
+  const lastMessage = state.messages[state.messages.length - 1];
+  const offerAutoPr =
+    !exited &&
+    !state.busy &&
+    !state.streaming &&
+    !state.assistant.autoPr.enabled &&
+    lastMessage?.role === "assistant" &&
+    lastMessage.id !== autoPrRunFor &&
+    state.pendingRequests.length === 0 &&
+    state.queued.length === 0 &&
+    state.scheduled.length === 0;
+  const runAutoPr = () => {
+    if (lastMessage) setAutoPrRunFor(lastMessage.id);
+    client.chatAction(sessionId, { type: "run-auto-pr" });
+  };
+
   // --- Continuity Mode's armed prompt (display + cancel) -------------------
   // The backend composed the next prompt and owns the timer that sends it (so
   // it fires with no browser open); here we show the text and sweep a ring
@@ -2640,6 +2660,20 @@ export function ChatView({
             }
           />
         ))}
+        {offerAutoPr && (
+          <div className="chat-run-auto-pr">
+            <button
+              type="button"
+              title="Branch, commit, push and open a pull request for this work"
+              onClick={runAutoPr}
+            >
+              <svg viewBox={MERGE_ICON.box} aria-hidden="true">
+                <path d={MERGE_ICON.d} />
+              </svg>
+              Auto PR
+            </button>
+          </div>
+        )}
       </div>
       {commandsOpen && (
         <div className="chat-commands">
