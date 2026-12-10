@@ -9,6 +9,7 @@ import {
   groupParts,
   lineDiff,
   markWordDiff,
+  renderMarkdown,
   renderMessage,
   renderPart,
   shortenPath,
@@ -683,5 +684,87 @@ describe("renderTextDiff", () => {
 
   it("reports no changes for identical text", () => {
     expect(renderTextDiff("x\n", "x\n")).toMatchObject({ added: 0, removed: 0 });
+  });
+});
+
+describe("markdown images from agents", () => {
+  const CWD = "/home/u/proj/";
+  const SRC = 'src="/api/media?cwd=%2Fhome%2Fu%2Fproj%2F&amp;path=out%2Fplot.png"';
+
+  it("routes a workspace image through /api/media", () => {
+    const html = renderMarkdown("![the plot](out/plot.png)", CWD);
+    expect(html).toContain(`<img class="chat-md-image" ${SRC}`);
+    expect(html).toContain('alt="the plot"');
+    expect(html).toContain('data-path="out/plot.png"'); // for the not-found chip
+    // Click opens the full-size file.
+    expect(html).toContain('<a class="chat-md-media" href="/api/media?');
+  });
+
+  it("renders a video as <video>", () => {
+    const html = renderMarkdown("![demo](demo.mp4)", CWD);
+    expect(html).toContain('<video class="chat-md-video"');
+    expect(html).toContain("controls");
+    expect(html).not.toContain("<img");
+  });
+
+  it("escapes alt and title", () => {
+    const html = renderMarkdown('![<b>x</b>"](a.png "t\\"<i>")', CWD);
+    expect(html).not.toContain("<b>");
+    expect(html).not.toContain("<i>");
+    expect(html).toContain("&lt;b&gt;");
+  });
+
+  it("never loads a remote image inline", () => {
+    const html = renderMarkdown("![logo](https://evil.example/a.png?leak=1)", CWD);
+    expect(html).not.toContain("<img");
+    expect(html).toContain('class="chat-md-media-blocked remote"');
+    expect(html).toContain('href="https://evil.example/a.png?leak=1"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain("evil.example");
+  });
+
+  it.each([
+    ["../escape.png"],
+    ["/tmp/shot.png"],
+    ["javascript:alert(1)"],
+    ["notes.txt"],
+  ])("shows a chip instead of loading %s", (src) => {
+    const html = renderMarkdown(`![x](${src})`, CWD);
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("javascript:");
+    expect(html).toContain('class="chat-md-media-blocked"');
+  });
+
+  it("blocks local paths without a session folder", () => {
+    const html = renderMarkdown("![x](a.png)");
+    expect(html).not.toContain("<img");
+  });
+
+  it("inlines a small raster data URL", () => {
+    const html = renderMarkdown("![dot](data:image/png;base64,iVBORw0KGgo=)", CWD);
+    expect(html).toContain('<img class="chat-md-image" src="data:image/png;base64,iVBORw0KGgo="');
+  });
+
+  it("threads the folder through assistant and user bubbles", () => {
+    const assistant: ChatMessage = {
+      id: "m1",
+      role: "assistant",
+      parts: [{ type: "text", text: "Here:\n\n![plot](out/plot.png)" }],
+    };
+    expect(renderMessage(assistant, undefined, CWD).html).toContain(SRC);
+    const user: ChatMessage = {
+      id: "m2",
+      role: "user",
+      parts: [{ type: "text", text: "like ![this](out/plot.png)?" }],
+    };
+    expect(renderMessage(user, undefined, CWD).html).toContain(SRC);
+    expect(renderPart({ type: "text", text: "![p](out/plot.png)" }, false, undefined, CWD).html)
+      .toContain(SRC);
+  });
+
+  it("leaves non-image markdown unchanged", () => {
+    expect(renderMarkdown("a [link](https://x.y) and `code`", CWD)).toBe(
+      renderMarkdown("a [link](https://x.y) and `code`"),
+    );
   });
 });

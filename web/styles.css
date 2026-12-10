@@ -2093,6 +2093,36 @@ body {
 .chat-md a {
   color: var(--accent);
 }
+/* Agent-shown media (`![alt](path)` → /api/media). --r-sm: concentric inside
+   the bubble's --r-lg + 8px padding. */
+.chat-md-media {
+  display: inline-block;
+  line-height: 0;
+  max-width: 100%;
+}
+.chat-md-image,
+.chat-md-video {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  width: auto;
+  height: auto;
+  border-radius: var(--r-sm);
+  background: var(--raised);
+}
+/* Blocked/remote/missing media: a chip naming the path, never a broken icon. */
+.chat-md .chat-md-media-blocked {
+  display: inline-block;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: var(--raised);
+  border-radius: var(--r-sm);
+  padding: 2px 8px;
+  overflow-wrap: anywhere;
+}
+.chat-md a.chat-md-media-blocked:hover {
+  color: var(--accent);
+}
 .chat-md blockquote {
   border-left: 3px solid var(--muted);
   padding-left: 10px;

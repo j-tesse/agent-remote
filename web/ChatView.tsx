@@ -50,11 +50,19 @@ import { windowElapsedPct } from "./usage";
 
 function Markdown({ text }: { text: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const html = useMemo(() => renderMarkdown(text), [text]);
+  const { cwd } = useContext(AgentsContext);
+  const html = useMemo(() => renderMarkdown(text, cwd), [text, cwd]);
   // React re-sets innerHTML only when html changes, which wipes the buttons too.
   useLayoutEffect(() => {
     if (ref.current) addCodeCopyButtons(ref.current);
   }, [html]);
+  // Media `error` doesn't bubble, and React can't see inside innerHTML: capture it.
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    root.addEventListener("error", onMediaError, true);
+    return () => root.removeEventListener("error", onMediaError, true);
+  }, []);
   return (
     <div
       ref={ref}
@@ -421,6 +429,16 @@ function setCopyState(btn: HTMLElement, state: CopyState) {
   btn.title = label;
   btn.setAttribute("aria-label", label);
   btn.innerHTML = state === "ok" ? CHECK_ICON : COPY_ICON;
+}
+
+/** A missing/unreadable agent image reads as a chip naming the path, not a broken icon. */
+function onMediaError(e: Event) {
+  const el = e.target as HTMLElement;
+  if (!el.matches?.(".chat-md-image, .chat-md-video")) return;
+  const chip = document.createElement("span");
+  chip.className = "chat-md-media-blocked";
+  chip.textContent = `${el.tagName === "VIDEO" ? "Video" : "Image"} not found: ${el.dataset.path ?? el.getAttribute("alt") ?? ""}`;
+  (el.closest(".chat-md-media") ?? el).replaceWith(chip);
 }
 
 /** Delegated click for the injected code-block buttons. */
@@ -946,6 +964,7 @@ function UiRequestCard({
   // A plan proposal (ExitPlanMode): accept (exit plan mode + auto-accept edits)
   // or keep planning with optional refinement instructions.
   const isPlan = request.kind === "plan";
+  const { cwd: planCwd } = useContext(AgentsContext);
   // Selected option labels per question (`questions` kind); multi-select holds many.
   const [picks, setPicks] = useState<Record<string, string[]>>({});
   const questions = request.questions ?? [];
@@ -1037,7 +1056,7 @@ function UiRequestCard({
             <div
               className="chat-plan"
               dangerouslySetInnerHTML={{
-                __html: renderMarkdown(request.message),
+                __html: renderMarkdown(request.message, planCwd),
               }}
             />
           )
