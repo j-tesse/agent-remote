@@ -32,6 +32,7 @@ import {
 import { normalizeFolder } from "../paths.js";
 import { SudoPromptTracker } from "./sudoPrompt.js";
 import { CONTENT_TYPES, type ContentPointer } from "../../shared/content.js";
+import { sessionFraming } from "../framing.js";
 
 /** `start()` options: the adapter's own, plus manager-level flags adapters never see a use for. */
 export interface StartOptions extends SessionOptions {
@@ -235,16 +236,19 @@ export class SessionManager {
       ...(opts.spawnedBy ? { spawnedBy: opts.spawnedBy } : {}),
       ...(opts.content ? { content: opts.content } : {}),
     };
-    if (opts.content) {
-      if (!isChat || !adapter.appendsSystemPrompt)
-        throw new Error(`${adapter.name} can't host a co-create session.`);
-      opts = {
-        ...opts,
-        appendSystemPrompt: CONTENT_TYPES[opts.content.mediaType].instructions(
-          opts.content.path,
-        ),
-      };
-    }
+    if (opts.content && (!isChat || !adapter.appendsSystemPrompt))
+      throw new Error(`${adapter.name} can't host a co-create session.`);
+    opts = {
+      ...opts,
+      appendSystemPrompt: sessionFraming({
+        chat: isChat,
+        appends: !!adapter.appendsSystemPrompt,
+        caller: opts.appendSystemPrompt,
+        content: opts.content
+          ? CONTENT_TYPES[opts.content.mediaType].instructions(opts.content.path)
+          : undefined,
+      }),
+    };
     // Bound by id, resolved lazily at call time — the session isn't registered yet.
     const hostTools = isChat ? this.hostTools?.(info.id) : undefined;
     if (hostTools) opts = { ...opts, hostTools };

@@ -4,6 +4,7 @@
 
 import { Marked } from "marked";
 import type { AgentRun, ChatMessage, ChatPart } from "./protocol.js";
+import { resolveMediaSrc } from "./mediaSrc.js";
 
 export const escapeHtml = (s: string): string =>
   s
@@ -12,20 +13,76 @@ export const escapeHtml = (s: string): string =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-// Markdown renderer for assistant text; raw HTML is escaped, not injected.
-export const md = new Marked({
-  gfm: true,
-  breaks: true,
-  renderer: {
-    html({ text }: { text: string }) {
-      return escapeHtml(text);
-    },
-  },
-});
+/** An agent's `![alt](src)`: workspace media via /api/media, anything else a chip. */
+export function renderMediaTag(
+  href: string,
+  alt: string,
+  title: string | null | undefined,
+  cwd?: string,
+): string {
+  const src = resolveMediaSrc(href, cwd);
+  const altAttr = `alt="${escapeHtml(alt)}"`;
+  const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
+  switch (src.kind) {
+    case "local": {
+      const url = escapeHtml(src.url);
+      const path = escapeHtml(src.path);
+      if (src.media === "video")
+        return (
+          `<video class="chat-md-video" src="${url}" controls loop playsinline` +
+          ` preload="metadata" data-path="${path}"${titleAttr}></video>`
+        );
+      return (
+        `<a class="chat-md-media" href="${url}" target="_blank" rel="noopener">` +
+        `<img class="chat-md-image" src="${url}" ${altAttr}${titleAttr}` +
+        ` loading="lazy" data-path="${path}" /></a>`
+      );
+    }
+    case "data":
+      return `<img class="chat-md-image" src="${escapeHtml(src.url)}" ${altAttr}${titleAttr} />`;
+    case "remote":
+      // A link, never an inline load: opening it is the user's explicit choice.
+      return (
+        `<a class="chat-md-media-blocked remote" href="${escapeHtml(src.url)}"` +
+        ` target="_blank" rel="noopener noreferrer">External image` +
+        `${alt ? `: ${escapeHtml(alt)}` : ""} (${escapeHtml(src.host)})</a>`
+      );
+    case "blocked":
+      return (
+        `<span class="chat-md-media-blocked" title="${escapeHtml(src.reason)}">` +
+        `Image not shown: ${escapeHtml(alt || href)} (${escapeHtml(src.reason)})</span>`
+      );
+  }
+}
 
-/** Render assistant markdown to HTML (synchronous — no async extensions). */
-export const renderMarkdown = (text: string): string =>
-  md.parse(text, { async: false }) as string;
+// Markdown renderer; raw HTML is escaped, not injected. One instance per session
+// folder, since image srcs resolve against it (parse is sync, few folders).
+const mdByCwd = new Map<string, Marked>();
+function markdownFor(cwd?: string): Marked {
+  const key = cwd ?? "";
+  let m = mdByCwd.get(key);
+  if (!m) {
+    m = new Marked({
+      gfm: true,
+      breaks: true,
+      renderer: {
+        html({ text }: { text: string }) {
+          return escapeHtml(text);
+        },
+        image({ href, title, text }) {
+          return renderMediaTag(href, text, title, cwd);
+        },
+      },
+    });
+    mdByCwd.set(key, m);
+  }
+  return m;
+}
+
+/** Render markdown to HTML (synchronous — no async extensions). `cwd` = the
+ * session folder that relative image paths resolve against. */
+export const renderMarkdown = (text: string, cwd?: string): string =>
+  markdownFor(cwd).parse(text, { async: false }) as string;
 
 export const truncate = (s: string, n: number): string =>
   s.length > n ? `${s.slice(0, n)}…` : s;
@@ -658,7 +715,7 @@ export function renderPart(
         type: "text",
         component: "Markdown",
         className: "chat-md",
-        html: `<div class="chat-md">${renderMarkdown(part.text)}</div>`,
+        html: `<div class="chat-md">${renderMarkdown(part.text, cwd)}</div>`,
       };
     case "thinking": {
       // No reasoning text (claude) → a plain live "Thinking…" label; with text
@@ -778,7 +835,7 @@ function renderAgentPanel(
   if (run.state.messages.length === 0)
     return `<div class="chat-agent empty">Loading transcript…</div>`;
   const opening = prompt
-    ? `<div class="chat-turn user"><div class="chat-bubble user"><div class="chat-md">${renderMarkdown(prompt)}</div></div></div>`
+    ? `<div class="chat-turn user"><div class="chat-bubble user"><div class="chat-md">${renderMarkdown(prompt, cwd)}</div></div></div>`
     : "";
   const turns = run.state.messages
     .map((m) => {
@@ -825,7 +882,7 @@ export function renderMessage(
     );
     // Markdown, same as an assistant bubble: prompts routinely carry lists,
     // code spans and paths, and raw HTML is escaped by the shared renderer.
-    const textHtml = text ? `<div class="chat-md">${renderMarkdown(text)}</div>` : "";
+    const textHtml = text ? `<div class="chat-md">${renderMarkdown(text, cwd)}</div>` : "";
     const imageHtml = images.map((p) => renderPart(p).html).join("");
     const html = textHtml + imageHtml;
     return {
@@ -851,7 +908,7 @@ export function renderMessage(
       }
       const inner = g.parts
         .map((p) => {
-          const rendered = renderPart(p);
+          const rendered = renderPart(p, false, agents, cwd);
           parts.push(rendered);
           return rendered.html;
         })
