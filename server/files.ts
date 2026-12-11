@@ -24,7 +24,7 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
 /** Resolve `rel` under `root`, guaranteeing the result stays inside `root`.
  * Throws on any attempt to escape (via `..`, an absolute path, etc.). */
-function resolveWithin(root: string, rel: string): string {
+export function resolveWithin(root: string, rel: string): string {
   if (rel.includes("\0")) throw new Error("Invalid path.");
   const rootAbs = resolve(root);
   const target = resolve(rootAbs, rel);

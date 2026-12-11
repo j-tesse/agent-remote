@@ -50,6 +50,26 @@ describe("learn pointers", () => {
   });
 });
 
+describe("dataviz pointers", () => {
+  it("is a folder: any name, trailing slash normalized away, escapes refused", () => {
+    expect(validatePointer({ mediaType: "dataviz", path: "dashboard/" })).toEqual({
+      mediaType: "dataviz",
+      path: "dashboard",
+    });
+    expect(validatePointer({ mediaType: "dataviz", path: "./a/b" })?.path).toBe("a/b");
+    expect(validatePointer({ mediaType: "dataviz", path: "../x" })).toBeNull();
+    expect(validatePointer({ mediaType: "dataviz", path: "/" })).toBeNull();
+  });
+
+  it("frames the agent with the folder convention and page API", () => {
+    const text = CONTENT_TYPES.dataviz.instructions("viz");
+    expect(text).toContain("`viz/index.html`");
+    expect(text).toContain("`viz/read.sh`");
+    expect(text).toContain("`viz/config.json`");
+    expect(text).toContain("viz.onData");
+  });
+});
+
 describe("registry", () => {
   it("names the file in the framing text", () => {
     expect(CONTENT_TYPES.markdown.instructions("docs/plan.md")).toContain("`docs/plan.md`");

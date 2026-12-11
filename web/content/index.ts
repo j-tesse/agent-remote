@@ -4,6 +4,7 @@ import type { Client } from "../client";
 import type { ContentMediaType, ContentPointer } from "../../shared/content";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { LearnPreview } from "./LearnPreview";
+import { DatavizPreview } from "./DatavizPreview";
 
 export interface ContentViewProps {
   client: Client;
@@ -15,4 +16,5 @@ export interface ContentViewProps {
 export const CONTENT_VIEWS: Record<ContentMediaType, ComponentType<ContentViewProps>> = {
   markdown: MarkdownPreview,
   learn: LearnPreview,
+  dataviz: DatavizPreview,
 };

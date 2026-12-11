@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dashboard</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; padding: 16px; max-width: 1100px; margin-inline: auto; }
+      pre { white-space: pre-wrap; word-break: break-word; font-size: 13px; opacity: 0.8; }
+    </style>
+  </head>
+  <body>
+    <h1>Dashboard</h1>
+    <p>Tell the agent which data to visualize — it will write <code>read.sh</code> and build this page.</p>
+    <pre id="raw"></pre>
+    <script>
+      // `viz` is injected by the host: called with read.sh's output, now and on every refresh.
+      viz.onData(function (d) {
+        document.getElementById("raw").textContent = d.text.slice(0, 2000);
+      });
+    </script>
+  </body>
+</html>
