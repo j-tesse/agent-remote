@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scaffoldContent } from "./contentScaffold.js";
@@ -41,6 +41,22 @@ describe("scaffoldContent", () => {
     expect(await readFile(join(root, "learnkit/kit.css"), "utf8")).toBe("/* old */");
     // Missing companions are still filled in.
     expect(await readFile(join(root, "learnkit/kit.js"), "utf8")).toMatch(/learnkit v1/);
+  });
+
+  it("creates a dashboard folder with a starter page and an executable read.sh", async () => {
+    await scaffoldContent(root, { mediaType: "dataviz", path: "viz" });
+    expect((await readdir(join(root, "viz"))).sort()).toEqual(["index.html", "read.sh"]);
+    expect(await readFile(join(root, "viz/index.html"), "utf8")).toContain("viz.onData");
+    expect((await stat(join(root, "viz/read.sh"))).mode & 0o111).toBeTruthy();
+  });
+
+  it("leaves an existing dashboard's files (and their modes) alone", async () => {
+    await mkdir(join(root, "viz"));
+    await writeFile(join(root, "viz/read.sh"), "echo mine", { mode: 0o644 });
+    await scaffoldContent(root, { mediaType: "dataviz", path: "viz" });
+    expect(await readFile(join(root, "viz/read.sh"), "utf8")).toBe("echo mine");
+    expect((await stat(join(root, "viz/read.sh"))).mode & 0o111).toBe(0);
+    expect(await readFile(join(root, "viz/index.html"), "utf8")).toContain("viz.onData");
   });
 
   it("refuses to escape the folder", async () => {

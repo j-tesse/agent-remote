@@ -4,7 +4,9 @@
 
 import { watch, readFileSync, statSync, type FSWatcher } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { CONTENT_TYPES, VIZ_CONFIG, VIZ_PAGE, VIZ_SCRIPT } from "../shared/content.js";
 import type { SessionManager } from "./sessions/manager.js";
+import { vizRunning, vizWatchTargets } from "./dataviz.js";
 
 const DEBOUNCE_MS = 150;
 const MAX_SNAPSHOTS = 20;
@@ -28,6 +30,27 @@ interface Watched {
   sessions: Set<string>;
   timer?: NodeJS.Timeout;
   version: string;
+  /** Folder pointers (dataviz): the dir is watched recursively, plus its config's watch list. */
+  folder?: { extra: Map<string, FSWatcher | null>; seq: number };
+}
+
+const AUTHORED = new Set([VIZ_PAGE, VIZ_SCRIPT, VIZ_CONFIG]);
+// Noise under a dashboard folder that must not trigger a refresh.
+const IGNORED_SEGMENT = /(^|\/)(\.git|node_modules|__pycache__)(\/|$)/;
+
+/** Watch one file via its parent dir (survives an atomic `mv` replace). */
+function watchFile(file: string, onChange: () => void): FSWatcher | null {
+  try {
+    const w = watch(dirname(file), (_ev, name) => {
+      if (name && name.toString() !== basename(file)) return;
+      onChange();
+    });
+    w.on("error", () => w.close());
+    return w;
+  } catch {
+    // Dir gone/unwatchable: the pane still loads, it just won't live-update.
+    return null;
+  }
 }
 
 /** mtime+size: cheap, and changes on every write we care about. */
@@ -60,29 +83,55 @@ export function attachContentWatch(
   const fire = (file: string) => {
     const w = byFile.get(file);
     if (!w) return;
-    const version = fileVersion(file);
+    // A folder has no cheap content version, so every debounced burst is a change.
+    const version = w.folder ? `${Date.now()}-${++w.folder.seq}` : fileVersion(file);
     if (version === w.version) return;
     w.version = version;
+    if (w.folder) syncExtra(file, w);
     for (const id of w.sessions) notify(id, version);
   };
 
-  const add = (sessionId: string, file: string) => {
+  const bump = (file: string, entry: Watched) => {
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => fire(file), DEBOUNCE_MS);
+  };
+
+  /** Re-read the dashboard config's watch list and (un)watch to match. */
+  const syncExtra = (dir: string, entry: Watched) => {
+    const extra = entry.folder!.extra;
+    const want = new Set(vizWatchTargets(dir));
+    for (const [f, w] of extra) {
+      if (want.has(f)) continue;
+      w?.close();
+      extra.delete(f);
+    }
+    for (const f of want)
+      if (!extra.has(f)) extra.set(f, watchFile(f, () => bump(dir, entry)));
+  };
+
+  const add = (sessionId: string, file: string, folder: boolean) => {
     fileOf.set(sessionId, file);
     let w = byFile.get(file);
     if (!w) {
-      w = { watcher: null, sessions: new Set(), version: fileVersion(file) };
+      w = { watcher: null, sessions: new Set(), version: folder ? "0" : fileVersion(file) };
       const entry = w;
-      // Watch the DIR, not the file: an atomic `mv` replace swaps the inode and
-      // a file watch would go deaf after the first such write.
-      try {
-        entry.watcher = watch(dirname(file), (_ev, name) => {
-          if (name && name.toString() !== basename(file)) return;
-          clearTimeout(entry.timer);
-          entry.timer = setTimeout(() => fire(file), DEBOUNCE_MS);
-        });
-        entry.watcher.on("error", () => entry.watcher?.close());
-      } catch {
-        // Dir gone/unwatchable: the pane still loads, it just won't live-update.
+      if (!folder) entry.watcher = watchFile(file, () => bump(file, entry));
+      else {
+        entry.folder = { extra: new Map(), seq: 0 };
+        try {
+          entry.watcher = watch(file, { recursive: true }, (_ev, name) => {
+            const rel = name?.toString() ?? "";
+            if (IGNORED_SEGMENT.test(rel)) return;
+            // The data script's own writes would otherwise refresh → rerun → loop
+            // (the dashboard's own files are never the script's doing).
+            if (!AUTHORED.has(rel) && vizRunning(file)) return;
+            bump(file, entry);
+          });
+          entry.watcher.on("error", () => entry.watcher?.close());
+        } catch {
+          // Not there/unwatchable: no live updates.
+        }
+        syncExtra(file, entry);
       }
       byFile.set(file, w);
     }
@@ -99,6 +148,7 @@ export function attachContentWatch(
     if (w.sessions.size) return;
     clearTimeout(w.timer);
     w.watcher?.close();
+    for (const x of w.folder?.extra.values() ?? []) x?.close();
     byFile.delete(file);
   };
 
@@ -116,7 +166,8 @@ export function attachContentWatch(
   const unsub = manager.subscribe({
     onStarted(info) {
       if (!info.content) return;
-      add(info.id, join(info.folder, info.content.path));
+      const folder = CONTENT_TYPES[info.content.mediaType].pointer === "folder";
+      add(info.id, join(info.folder, info.content.path), folder);
     },
     onOutput() {},
     onExit() {},

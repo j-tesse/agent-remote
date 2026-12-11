@@ -17,11 +17,16 @@ export function withDoctype(html: string): string {
 export async function exportStandalone(folder: string, pointer: ContentPointer): Promise<void> {
   const page = await fetchPage(folder, pointer.path);
   // No bootstrap: that's preview-only scaffolding.
-  const html = withDoctype(await inlinePage(page, folder, pointer));
+  downloadHtml(await inlinePage(page, folder, pointer), exportFileName(pointer.path));
+}
+
+/** Save `html` as a download named `name`. */
+export function downloadHtml(page: string, name: string): void {
+  const html = withDoctype(page);
   const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = exportFileName(pointer.path);
+  a.download = name;
   a.style.display = "none";
   document.body.appendChild(a);
   try {

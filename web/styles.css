@@ -4412,6 +4412,33 @@ button.auto-press::after {
   background: var(--panel);
 }
 
+/* Dataviz: data-script status + failure detail above the frame. */
+.cocreate-viz-status {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cocreate-viz-status.error {
+  color: var(--danger);
+}
+.cocreate-viz-error {
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--panel));
+  color: var(--text);
+  font-size: 13px;
+}
+.cocreate-viz-error summary {
+  cursor: pointer;
+}
+.cocreate-viz-error pre {
+  margin: 6px 0 0;
+  max-height: 30vh;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
 /* Learn page: phone frame */
 .learn-phone-device,
 .learn-phone-screen {

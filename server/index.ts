@@ -44,6 +44,7 @@ import { mediaTypeFor } from "../shared/media.js";
 import { validatePointer } from "../shared/content.js";
 import { attachContentWatch } from "./content.js";
 import { scaffoldContent } from "./contentScaffold.js";
+import { runViz } from "./dataviz.js";
 import { browseDirs } from "./browse.js";
 import {
   saveUpload,
@@ -409,6 +410,21 @@ function routeAfterAuth(req: IncomingMessage, res: ServerResponse): void {
     const path = new URL(url, "http://x").searchParams.get("path") ?? "";
     void browseDirs(path).then(
       (listing) => sendJson(res, listing),
+      (err: unknown) => sendJsonError(res, 400, (err as Error).message),
+    );
+    return;
+  }
+  // Dataviz co-create: the dashboard's data script output (cached per its config).
+  if (pathname === "/api/dataviz" && req.method === "GET") {
+    if (!authedUser(req, config)) return sendUnauthorized(res);
+    const params = new URL(url, "http://x").searchParams;
+    const cwd = params.get("cwd") ?? "";
+    if (!listFolders().some((f) => f.path === cwd))
+      return sendJsonError(res, 400, "Unknown folder.");
+    const pointer = validatePointer({ mediaType: "dataviz", path: params.get("path") ?? "" });
+    if (!pointer) return sendJsonError(res, 400, "Invalid dashboard folder.");
+    void runViz(cwd, pointer.path, params.get("force") === "1").then(
+      (result) => sendJson(res, result),
       (err: unknown) => sendJsonError(res, 400, (err as Error).message),
     );
     return;

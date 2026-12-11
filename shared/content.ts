@@ -1,7 +1,7 @@
 // Co-create media-type registry: what a content pane can show and how the agent
 // is told about it. Harness-agnostic — adapters only ever see the framing text.
 
-export type ContentMediaType = "markdown" | "learn";
+export type ContentMediaType = "markdown" | "learn" | "dataviz";
 
 /** What a co-create session's right pane shows: a media type + a path relative
  * to the session folder (a file, or a folder for folder-kind types). */
@@ -25,6 +25,12 @@ export function learnKitDir(path: string): string {
   const dir = path.split("/").slice(0, -1).join("/");
   return dir ? `${dir}/learnkit` : "learnkit";
 }
+
+/** Dashboard folder layout (dataviz): the page, the default data script, the optional config. */
+export const VIZ_PAGE = "index.html";
+export const VIZ_SCRIPT = "read.sh";
+export const VIZ_CONFIG = "config.json";
+export const vizPage = (dir: string) => `${dir}/${VIZ_PAGE}`;
 
 export const CONTENT_TYPES: Record<ContentMediaType, ContentType> = {
   markdown: {
@@ -67,6 +73,32 @@ export const CONTENT_TYPES: Record<ContentMediaType, ContentType> = {
         "- Build incrementally: get the arc in place first, then enrich screens with visuals and interactions.",
       ].join("\n");
     },
+  },
+  dataviz: {
+    label: "Data dashboard",
+    pointer: "folder",
+    extensions: [],
+    defaultName: "dashboard/",
+    instructions: (dir) =>
+      [
+        "# Co-create mode: data dashboard",
+        `You are co-creating a data dashboard in the folder \`${dir}/\` (relative to the working directory) with the user: a web page with sections (summary stats, charts, tables) that visualize data from files.`,
+        "The user sees it rendered live beside this chat and cannot edit it: every change they ask for must be made by you, with your file tools. Keep chat replies brief — the dashboard is the deliverable; summarize what you changed.",
+        "",
+        "## Layout",
+        `- \`${dir}/${VIZ_PAGE}\` — the page. Self-contained: inline <style>/<script>, or relative files beside it (inlined by the preview). No CDNs or network requests — vendor a library into the folder if you truly need one; prefer hand-rolled SVG/canvas.`,
+        `- \`${dir}/${VIZ_SCRIPT}\` — prints the data to stdout; the host runs it (cwd = \`${dir}/\`, via bash unless executable) and hands stdout to the page. Put the generic processing here (parse JSON/JSONL/CSV, aggregate, compute statistics) and print ONE compact JSON document shaped for the page. Exit non-zero with a message on stderr on failure. Never write files inside \`${dir}/\` from it. Check which tools exist (python3, jq…) before relying on them, and run it yourself to test.`,
+        `- \`${dir}/${VIZ_CONFIG}\` (optional): \`{"script": "other.sh", "watch": ["../data/events.jsonl"]}\`. \`script\` replaces ${VIZ_SCRIPT} (path relative to \`${dir}/\`). \`watch\` lists the input files (relative to \`${dir}/\`, or absolute): the output is then cached until one of them (or the script/config) changes, and a change to them refreshes the dashboard live. Without \`watch\` the script reruns on every refresh — so list the data files whenever you know them.`,
+        "",
+        "## Page API",
+        "The page cannot fetch anything; data arrives through a global the host injects before your scripts run:",
+        "`viz.onData(function (d) { render(d.json); })` — called with the latest output (immediately if already loaded) and again on every refresh, without reloading the page. `d.text` = raw stdout, `d.json` = parsed JSON (null if stdout isn't JSON), `d.at` = run time (ms). Make render() idempotent (replace, don't append) and handle missing/empty fields.",
+        "",
+        "## Design",
+        "- Lead with a row of headline numbers, then one section per question the data answers (a heading + one chart + a sentence of takeaway). Label axes and units; show counts alongside percentages.",
+        "- Must read well from a 360px phone up to a wide desktop: fluid single column that grows into a grid; no horizontal page scroll; wide tables scroll within their own box.",
+        "- Build incrementally: data script first (verify its output), then the page section by section.",
+      ].join("\n"),
   },
 };
 

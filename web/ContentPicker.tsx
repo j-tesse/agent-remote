@@ -85,13 +85,18 @@ export function ContentPicker({
   useEffect(() => inputRef.current?.focus(), []);
 
   const pointer = validatePointer({ mediaType, path: text });
+  const folderMode = type.pointer === "folder";
   const dirListing = listings[dirKey];
-  // Missing is only knowable once the parent is listed (or proven absent).
+  // Missing is only knowable once the parent is listed (or proven absent). A
+  // folder typed with a trailing `/` is its own listing.
   const missing =
     !!pointer &&
     (!!dirListing?.error ||
       (!!dirListing?.entries &&
-        !dirListing.entries.some((e) => e.type === "file" && e.name === partial)));
+        partial !== "" &&
+        !dirListing.entries.some(
+          (e) => e.type === (folderMode ? "dir" : "file") && e.name === partial,
+        )));
   const canStart = !!pointer && !!harnessId;
 
   const complete = (entry: FileEntry) => {
@@ -106,6 +111,10 @@ export function ContentPicker({
     if (e.key === "Escape") return onClose();
     if (e.key === "Enter") {
       // An unfinished name with a match completes (like Tab); otherwise start.
+      if (folderMode) {
+        if (selected && partial && (!pointer || selected.name !== partial)) return complete(selected);
+        return submit();
+      }
       if (selected && (selected.type === "dir" || !pointer)) return complete(selected);
       return submit();
     }
@@ -140,7 +149,11 @@ export function ContentPicker({
       return <div className="picker-note" style={indent(depth)}>{listing.error}</div>;
     const entries = visible(listing.entries!);
     if (entries.length === 0)
-      return <div className="picker-note" style={indent(depth)}>No {type.label} files</div>;
+      return (
+        <div className="picker-note" style={indent(depth)}>
+          {folderMode ? "No subfolders" : `No ${type.label} files`}
+        </div>
+      );
     return entries.map((entry) => {
       const isDir = entry.type === "dir";
       const open = isDir && expanded.has(entry.path);
@@ -239,8 +252,12 @@ export function ContentPicker({
         {(missing || (text.trim() && !pointer)) && (
           <div className="picker-status">
             {!pointer
-              ? `Pick a ${type.extensions.join(" / ")} file inside this folder.`
-              : "No such file — it will be created."}
+              ? folderMode
+                ? "Pick a folder inside this folder."
+                : `Pick a ${type.extensions.join(" / ")} file inside this folder.`
+              : folderMode
+                ? "No such folder — it will be created with a starter page and script."
+                : "No such file — it will be created."}
           </div>
         )}
       </div>
