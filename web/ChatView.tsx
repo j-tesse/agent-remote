@@ -332,6 +332,16 @@ function ToolPart({
       ) : (
         <>
           <ToolBodyView body={view.body} />
+          {/* What the tool returned as pictures (Read on an image). */}
+          {part.images?.length ? (
+            <div className="chat-tool-images">
+              {part.images.map((i) => (
+                <a key={i.url} href={i.url} target="_blank" rel="noopener">
+                  <img className="chat-tool-image" src={i.url} alt="tool image" />
+                </a>
+              ))}
+            </div>
+          ) : null}
           {part.output && <pre className="chat-tool-output">{part.output}</pre>}
         </>
       )}

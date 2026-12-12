@@ -37,6 +37,7 @@ import type {
   ChatUsage,
   ChatUsageWindow,
   RewindPreview,
+  ToolImage,
 } from "../../shared/protocol.js";
 import { promptParts } from "../../shared/chat.js";
 import { truncate } from "../../shared/render.js";
@@ -1597,6 +1598,7 @@ class ClaudeChatSession implements ChatSession {
         toolId: block.tool_use_id,
         output: contentText(block.content),
         isError: block.is_error === true,
+        images: contentImages(block.content),
       });
     }
   }
@@ -1931,6 +1933,17 @@ function contentText(content: unknown): string {
       block?.type === "text" && typeof block.text === "string" ? block.text : "",
     )
     .join("");
+}
+
+/** Base64 image blocks in a tool result (Read on an image file). */
+export function contentImages(content: unknown): ToolImage[] | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const out: ToolImage[] = [];
+  for (const b of content as { type?: string; source?: { type?: string; media_type?: string; data?: string } }[]) {
+    if (b?.type === "image" && b.source?.type === "base64" && b.source.media_type && b.source.data)
+      out.push({ mediaType: b.source.media_type, data: b.source.data });
+  }
+  return out.length ? out : undefined;
 }
 
 // --- Loose shapes of the Anthropic stream events we read off SDK messages ----

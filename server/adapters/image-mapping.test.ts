@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { buildUserContent } from "./claude.js";
-import { piImages } from "./pi.js";
+import { buildUserContent, contentImages } from "./claude.js";
+import { contentImages as piContentImages, piImages } from "./pi.js";
 import type { ChatImageRef } from "../../shared/protocol.js";
 
 const img = (over: Partial<ChatImageRef> = {}): ChatImageRef => ({
@@ -52,5 +52,23 @@ describe("pi piImages", () => {
   it("returns [] for no images and skips unresolved refs", () => {
     expect(piImages()).toEqual([]);
     expect(piImages([img({ data: undefined })])).toEqual([]);
+  });
+});
+
+describe("tool-result images", () => {
+  it("claude: extracts base64 image blocks, ignores text", () => {
+    expect(
+      contentImages([
+        { type: "text", text: "x" },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } },
+      ]),
+    ).toEqual([{ mediaType: "image/png", data: "AAA" }]);
+    expect(contentImages("plain")).toBeUndefined();
+    expect(contentImages([{ type: "text", text: "x" }])).toBeUndefined();
+  });
+  it("pi: extracts {type:image,data,mimeType}", () => {
+    expect(
+      piContentImages([{ type: "image", data: "BBB", mimeType: "image/jpeg" }]),
+    ).toEqual([{ mediaType: "image/jpeg", data: "BBB" }]);
   });
 });

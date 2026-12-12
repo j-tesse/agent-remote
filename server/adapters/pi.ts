@@ -10,6 +10,7 @@ import type {
   ChatModel,
   ChatUiOption,
   ChatUiRequest,
+  ToolImage,
 } from "../../shared/protocol.js";
 import { promptParts } from "../../shared/chat.js";
 import { effortOption } from "./effort.js";
@@ -348,6 +349,7 @@ class PiRpcTranslator implements ChatTranslator {
             toolId: line.toolCallId,
             output: contentText(line.result?.content),
             isError: line.isError === true,
+            images: contentImages(line.result?.content),
           },
         ];
 
@@ -900,10 +902,22 @@ function readPiSessionHistory(cwd: string, sessionId: string): ChatEvent[] {
         toolId: msg.toolCallId,
         output: contentText(content),
         isError: msg.isError === true,
+        images: contentImages(content),
       });
     }
   }
   return events;
+}
+
+/** pi's tool-result image blocks (`{type:"image",data,mimeType}`). */
+export function contentImages(content: unknown): ToolImage[] | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const out: ToolImage[] = [];
+  for (const b of content as { type?: string; data?: string; mimeType?: string }[]) {
+    if (b?.type === "image" && b.data && b.mimeType)
+      out.push({ mediaType: b.mimeType, data: b.data });
+  }
+  return out.length ? out : undefined;
 }
 
 /** Flatten pi's tool-result content (array of text/image blocks) to text. */

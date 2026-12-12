@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { storeEventImages } from "../toolImages.js";
 import {
   spawn as spawnPiped,
   type ChildProcessWithoutNullStreams,
@@ -475,6 +476,7 @@ export class SessionManager {
   /** Fold a chat event into state and fan it out. Also mirrors busy/idle into
    * `currentCommand` so the session-list UI (dot + subtitle) works unchanged. */
   private applyChat(session: Session, event: ChatEvent): void {
+    event = storeEventImages(event);
     session.chat = applyChatEvent(session.chat ?? emptyChatState(), event);
     const info = session.info;
     if (event.type === "busy") {

@@ -1183,3 +1183,25 @@ describe("autoActionDelayMs", () => {
     expect(autoActionDelayMs(100_000, Number.NaN)).toBe(10_000);
   });
 });
+
+describe("applyChatEvent tool images", () => {
+  it("keeps stored urls on the tool part, never base64", () => {
+    let s = applyChatEvent(emptyChatState(), { type: "assistant-start" });
+    s = applyChatEvent(s, { type: "tool-call", toolId: "t", name: "Read", args: {} });
+    s = applyChatEvent(s, { type: "assistant-end" });
+    s = applyChatEvent(s, {
+      type: "tool-end",
+      toolId: "t",
+      output: "",
+      isError: false,
+      images: [
+        { mediaType: "image/png", data: "AAA" },
+        { mediaType: "image/png", data: "AAA", url: "/api/tool-image/x.png" },
+      ],
+    });
+    const part = s.messages[0].parts[0];
+    expect(part.type === "tool" && part.images).toEqual([
+      { mediaType: "image/png", url: "/api/tool-image/x.png" },
+    ]);
+  });
+});

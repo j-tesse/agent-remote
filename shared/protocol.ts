@@ -488,6 +488,8 @@ export type ChatPart =
       /** Cumulative textual output so far (replaced on each update). */
       output: string;
       status: "pending" | "running" | "done" | "error";
+      /** Images the tool returned, served from `/api/tool-image/<id>`. */
+      images?: { mediaType: string; url: string }[];
     }
   /** An image the user attached to a prompt. Carries only a lightweight
    * reference (never base64) so ChatState snapshots stay small; `url` points at
@@ -510,6 +512,14 @@ export interface ChatImageRef {
   name?: string;
   /** Base64 image bytes. Server-populated at send time; never client-sent. */
   data?: string;
+}
+
+/** An image in a tool result. Adapter → manager carries `data` (base64);
+ * after the manager stores it, only `url` remains. */
+export interface ToolImage {
+  mediaType: string;
+  data?: string;
+  url?: string;
 }
 
 export interface ChatMessage {
@@ -951,7 +961,16 @@ export type ChatEvent =
   | { type: "assistant-end" }
   /** Cumulative output replace; also marks the tool as running. */
   | { type: "tool-update"; toolId: string; output: string }
-  | { type: "tool-end"; toolId: string; output: string; isError: boolean }
+  /** `images`: pictures the tool returned (e.g. Read on a PNG). Adapters fill
+   * `data`; the manager stores it and swaps in `url` before the fold, so
+   * base64 never reaches ChatState. */
+  | {
+      type: "tool-end";
+      toolId: string;
+      output: string;
+      isError: boolean;
+      images?: ToolImage[];
+    }
   | { type: "queue"; queued: string[] }
   /** The scheduled-prompt list changed (replaces it wholesale). */
   | { type: "scheduled"; scheduled: ScheduledPrompt[] }

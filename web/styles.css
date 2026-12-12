@@ -2310,6 +2310,23 @@ body {
   -webkit-overflow-scrolling: touch;
   background: color-mix(in srgb, var(--text) 5%, var(--raised));
 }
+/* Images a tool returned (Read on a PNG); click opens full size. */
+.chat-tool-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.chat-tool-images a {
+  display: inline-flex;
+  line-height: 0;
+}
+.chat-tool-image {
+  max-width: 100%;
+  max-height: 40vh;
+  border-radius: var(--r-sm);
+  object-fit: contain;
+}
 /* File-path header above a diff/code body. */
 .chat-tool-path {
   padding: 6px 8px 0;

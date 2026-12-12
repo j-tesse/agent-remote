@@ -280,12 +280,18 @@ export function applyChatEvent(state: ChatState, event: ChatEvent): ChatState {
         status: "running",
       }));
 
-    case "tool-end":
+    case "tool-end": {
+      // Only stored images (url set) — never base64 in state.
+      const images = (event.images ?? []).flatMap((i) =>
+        i.url ? [{ mediaType: i.mediaType, url: i.url }] : [],
+      );
       return updateToolPart(state, event.toolId, (part) => ({
         ...part,
         output: capOutput(event.output),
         status: event.isError ? "error" : "done",
+        ...(images.length ? { images } : {}),
       }));
+    }
 
     case "agent-start": {
       const prev = state.agents[event.toolId];
