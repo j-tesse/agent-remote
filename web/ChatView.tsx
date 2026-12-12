@@ -2419,7 +2419,7 @@ export function ChatView({
   };
 
   // Insert literal text at the composer's cursor (used by the mobile key-bar for
-  // keys the soft keyboard lacks: backtick, newline). Keeps the caret after the
+  // keys the soft keyboard lacks, e.g. backtick). Keeps the caret after the
   // inserted text and re-grows the textarea to fit.
   const insertAtCursor = (text: string) => {
     const ta = textareaRef.current;
@@ -2788,14 +2788,6 @@ export function ChatView({
           >
             `
           </button>
-          <button
-            className="key-button"
-            aria-label="Newline"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => insertAtCursor("\n")}
-          >
-            ⏎
-          </button>
         </div>
       )}
       {!exited && attachments.length > 0 && (
@@ -2923,8 +2915,13 @@ export function ChatView({
                   return;
                 }
               }
-              // Command menu: ↑/↓ move, Tab completes, Esc dismisses.
+              // Command menu: ↑/↓ move, Tab completes, Enter picks, Esc dismisses.
               if (commandsOpen && highlighted) {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  runCommand(highlighted);
+                  return;
+                }
                 if (e.key === "Tab") {
                   e.preventDefault();
                   insertCommand(highlighted.name);
@@ -2946,11 +2943,15 @@ export function ChatView({
                   return;
                 }
               }
-              if (e.key === "Enter" && !e.shiftKey) {
+              // Plain Enter = newline (textarea default); Ctrl/Cmd+Enter sends.
+              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+              // Alt+Enter = the long-press menu's "schedule" (desktop shortcut).
+              if (e.altKey && state.busy) {
                 e.preventDefault();
-                // Alt+Enter = the long-press menu's "schedule" (desktop shortcut).
-                if (e.altKey && state.busy) submit("schedule-prompt");
-                else send();
+                submit("schedule-prompt");
+              } else if (e.ctrlKey || e.metaKey) {
+                e.preventDefault();
+                send();
               }
             }}
           />
