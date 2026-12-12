@@ -768,3 +768,19 @@ describe("markdown images from agents", () => {
     );
   });
 });
+
+describe("renderPart tool images", () => {
+  it("renders a full-size link around each returned image", () => {
+    const { html } = renderPart({
+      type: "tool",
+      toolId: "t",
+      name: "Read",
+      args: { file_path: "/tmp/a.png" },
+      output: "",
+      status: "done",
+      images: [{ mediaType: "image/png", url: "/api/tool-image/x.png" }],
+    });
+    expect(html).toContain('<a href="/api/tool-image/x.png" target="_blank"');
+    expect(html).toContain('<img class="chat-tool-image" src="/api/tool-image/x.png"');
+  });
+});

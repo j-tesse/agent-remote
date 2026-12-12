@@ -1,4 +1,5 @@
 import { createServer as createHttpServer } from "node:http";
+import { loadToolImage } from "./toolImages.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
@@ -579,6 +580,22 @@ function routeAfterAuth(req: IncomingMessage, res: ServerResponse): void {
         res.end("Not found");
       },
     );
+    return;
+  }
+  if (pathname.startsWith("/api/tool-image/") && req.method === "GET") {
+    if (!authedUser(req, config)) return sendUnauthorized(res);
+    const id = decodeURIComponent(pathname.slice("/api/tool-image/".length));
+    void loadToolImage(id).then((img) => {
+      if (!img) {
+        res.statusCode = 404;
+        return res.end("Not found");
+      }
+      res.setHeader("content-type", img.mediaType);
+      res.setHeader("x-content-type-options", "nosniff");
+      // Content-addressed id: the bytes behind it never change.
+      res.setHeader("cache-control", "private, max-age=31536000, immutable");
+      res.end(img.buf);
+    });
     return;
   }
   if (viteMiddlewares) {

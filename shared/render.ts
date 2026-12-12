@@ -783,6 +783,17 @@ export function renderPart(
       const inner = nested
         ? renderAgentPanel(run, agents ?? {}, agentPrompt(part), cwd)
         : renderToolBody(view.body) +
+          (part.images?.length
+            ? `<div class="chat-tool-images">` +
+              part.images
+                .map(
+                  (i) =>
+                    `<a href="${escapeHtml(i.url)}" target="_blank" rel="noopener">` +
+                    `<img class="chat-tool-image" src="${escapeHtml(i.url)}" alt="tool image"></a>`,
+                )
+                .join("") +
+              `</div>`
+            : "") +
           (part.output
             ? `<pre class="chat-tool-output">${escapeHtml(part.output)}</pre>`
             : "");
