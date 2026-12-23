@@ -47,6 +47,14 @@
       "outputPerM": 15
     }
   },
+  "mcp": {
+    "enabled": false,
+    "port": 4001,
+    "host": "0.0.0.0",
+    "token": "<openssl rand -hex 32>",
+    "clientName": "openclaw",
+    "assistant": { "permissions": { "enabled": true } }
+  },
   "users": [
     "alice"
   ],

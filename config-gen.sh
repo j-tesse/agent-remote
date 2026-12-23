@@ -98,6 +98,23 @@ echo
 AUTOPR_HARNESS="$(ask "Auto-PR: harness that opens the PR (claude|pi|…)" "pi")"
 AUTOPR_INSTRUCTIONS="$(ask "  Instructions sent to it (slash command or text)" "/pr")"
 
+# --- external MCP server ---------------------------------------------------
+# Exposes the session tools (spawn/wait/answer/…) to external MCP clients such
+# as OpenClaw, on its own port, behind a generated bearer token.
+
+echo
+MCP_ENABLED="$(ask_yn "Expose session tools to external MCP clients (e.g. OpenClaw)?" "n")"
+MCP_PORT=4001
+MCP_HOST="0.0.0.0"
+MCP_CLIENT="openclaw"
+MCP_TOKEN=""
+if [ "$MCP_ENABLED" = "true" ]; then
+  MCP_PORT="$(ask "  MCP port" "4001")"
+  MCP_HOST="$(ask "  Bind address (0.0.0.0 so containers can reach it)" "0.0.0.0")"
+  MCP_CLIENT="$(ask "  Client name (owner of the sessions it spawns)" "openclaw")"
+  MCP_TOKEN="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+fi
+
 # --- users -----------------------------------------------------------------
 # Enabled usernames. Accounts are normally created with `npm run add-user`,
 # which also adds the name here. Web registration is closed unless opened below
@@ -150,6 +167,14 @@ cat > "$CONFIG_FILE" <<EOF
     "harness": "$(json_escape "$AUTOPR_HARNESS")",
     "instructions": "$(json_escape "$AUTOPR_INSTRUCTIONS")"
   },
+  "mcp": {
+    "enabled": $MCP_ENABLED,
+    "port": $MCP_PORT,
+    "host": "$(json_escape "$MCP_HOST")",
+    "token": "$MCP_TOKEN",
+    "clientName": "$(json_escape "$MCP_CLIENT")",
+    "assistant": { "permissions": { "enabled": true } }
+  },
   "users": [$USERS_JSON],
   "registration": "$REGISTRATION"
 }
@@ -158,3 +183,6 @@ EOF
 echo
 echo "Wrote $CONFIG_FILE."
 echo "Create a login with: npm run add-user"
+if [ "$MCP_ENABLED" = "true" ]; then
+  echo "MCP server: http://<host>:$MCP_PORT/mcp — bearer token is mcp.token in $CONFIG_FILE."
+fi

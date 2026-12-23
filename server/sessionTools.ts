@@ -236,14 +236,22 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 
 /** `base` with `overlay` merged in, validated against ASSISTANT_PARAM. Throws on
  * anything malformed, and on any attempt to grant permissions — a spawned
- * session must never auto-accept more than its caller. */
-export function overlayAssistant(base: AssistantSettings, overlay: unknown): AssistantSettings {
+ * session must never auto-accept more than its caller. `operator` (config.json,
+ * never an agent) may grant them. */
+export function overlayAssistant(
+  base: AssistantSettings,
+  overlay: unknown,
+  { operator = false } = {},
+): AssistantSettings {
   const out = structuredClone(base);
   if (overlay === undefined || overlay === null) return out;
   if (!isObj(overlay)) throw new Error("assistant must be an object");
   const sections = ASSISTANT_PARAM.properties!;
   for (const [name, value] of Object.entries(overlay)) {
-    const fields = sections[name]?.properties;
+    const fields =
+      operator && name === "permissions"
+        ? { enabled: enabledParam, instructions: instructionsParam }
+        : sections[name]?.properties;
     if (!fields) throw new Error(`Unknown assistant setting: ${name}`);
     if (!isObj(value)) throw new Error(`assistant.${name} must be an object`);
     const target = out[name as keyof Omit<AssistantSettings, "enabled">] as unknown as Record<string, unknown>;
@@ -254,7 +262,7 @@ export function overlayAssistant(base: AssistantSettings, overlay: unknown): Ass
       if (typeof v !== spec.type) throw new Error(`${path} must be a ${spec.type}`);
       if (spec.enum && !spec.enum.includes(v as string))
         throw new Error(`${path} must be one of ${spec.enum.join(", ")}`);
-      if (name === "permissions" && v !== false)
+      if (name === "permissions" && v !== false && !operator)
         throw new Error("assistant.permissions can only be disabled for a spawned session");
       target[key] = v;
     }
@@ -262,12 +270,30 @@ export function overlayAssistant(base: AssistantSettings, overlay: unknown): Ass
   return out;
 }
 
-/** Install the tools on `manager`. `knownFolders` = the folder allowlist. */
+/** Who is calling: an agent inside a chat session, or an external MCP client
+ * (server/mcpServer.ts) — which has no folder or assistant settings of its own. */
+export type Caller =
+  | { kind: "session"; id: string }
+  | { kind: "external"; id: string; assistant: AssistantSettings };
+
+/** Base checklist for an external client's spawns, from config.json (operator
+ * set, so it may enable permissions). Invalid → all off, logged. */
+export function externalAssistant(raw: unknown): AssistantSettings {
+  try {
+    return overlayAssistant(emptyChatState().assistant, raw, { operator: true });
+  } catch (e) {
+    console.error(`[mcp] invalid mcp.assistant in config.json: ${(e as Error).message}`);
+    return emptyChatState().assistant;
+  }
+}
+
+/** Install the tools on `manager`. `knownFolders` = the folder allowlist.
+ * Returns the tool set for external MCP clients (same children/limiter). */
 export function attachSessionTools(
   manager: SessionManager,
   knownFolders: () => string[],
   limiter = new SpawnLimiter(),
-): void {
+): { externalTools(clientId: string, assistant: AssistantSettings): HostToolSet } {
   /** child id → spawning session id + prompts sent. */
   const children = new Map<string, { owner: string; sent: number }>();
   const harnesses = manager.chatHarnesses();
@@ -368,11 +394,18 @@ export function attachSessionTools(
     manager.chatAction(id, { type: "prompt", text });
   };
 
-  const toolsFor = (caller: string): HostTool[] => [
+  const toolsFor = (who: Caller): HostTool[] => {
+    const caller = who.id;
+    const ext = who.kind === "external";
+    return [
     {
       name: "spawn_session",
       description:
-        "Start a new, independent agent chat session that the user sees as an ordinary tab, and send it a first prompt. Returns immediately with its sessionId; use wait_session to get its reply. The new session has no memory of this conversation, so the prompt must be self-contained. It inherits this session's AI-assistant settings unless `assistant` overrides some. Limited to " +
+        "Start a new, independent agent chat session that the user sees as an ordinary tab, and send it a first prompt. Returns immediately with its sessionId; use wait_session to get its reply. The new session has no memory of this conversation, so the prompt must be self-contained. " +
+        (ext
+          ? "It gets the operator's default AI-assistant settings unless `assistant` overrides some. "
+          : "It inherits this session's AI-assistant settings unless `assistant` overrides some. ") +
+        "Limited to " +
         `${SPAWN_LIMIT} spawns per ${SPAWN_WINDOW_MS / 60_000} minutes across all sessions.`,
       params: {
         harness: {
@@ -383,9 +416,10 @@ export function attachSessionTools(
         prompt: { type: "string", description: "First message to the new session." },
         folder: {
           type: "string",
-          optional: true,
-          description:
-            "Absolute folder to run in; must be one already open in the UI. Defaults to this session's folder.",
+          optional: !ext,
+          description: ext
+            ? "Absolute folder to run in; must be one already open in the UI (see list_folders)."
+            : "Absolute folder to run in; must be one already open in the UI. Defaults to this session's folder.",
         },
         assistant: ASSISTANT_PARAM,
       },
@@ -395,14 +429,14 @@ export function attachSessionTools(
         if (!harnesses.some((h) => h.id === harness))
           throw new Error(`Unknown harness: ${harness}`);
         if (!prompt) throw new Error("prompt is required");
-        const home = manager.sessionFolder(caller);
+        const home = ext ? undefined : manager.sessionFolder(caller);
         const folder = str(args.folder) ? normalizeFolder(str(args.folder)) : home;
-        if (!folder) throw new Error("Calling session is gone");
+        if (!folder) throw new Error(ext ? "folder is required" : "Calling session is gone");
         if (folder !== home && !knownFolders().map(normalizeFolder).includes(folder))
           throw new Error(`Folder is not open in the UI: ${folder}`);
         // Validated before taking a slot, so a bad overlay spends nothing.
         const assistant = overlayAssistant(
-          manager.chatState(caller)?.assistant ?? emptyChatState().assistant,
+          ext ? who.assistant : (manager.chatState(caller)?.assistant ?? emptyChatState().assistant),
           args.assistant,
         );
         const slot = limiter.take();
@@ -512,12 +546,16 @@ export function attachSessionTools(
     {
       name: "run_auto_pr",
       description:
-        "Submit finished work as a pull request now, via the Auto PR pipeline (branch, commit, push, open a PR — and squash-merge it if that session's auto-merge is on), regardless of whether Auto PR is enabled. Defaults to THIS session — call it once your change is complete; it commits the whole working tree of the session's folder. Or pass a session you spawned (it must be idle). Waits (bounded) for the run; returns status done with `notes` (the steps taken, incl. the PR URL), or running on timeout — call again to keep waiting.",
+        "Submit finished work as a pull request now, via the Auto PR pipeline (branch, commit, push, open a PR — and squash-merge it if that session's auto-merge is on), regardless of whether Auto PR is enabled. " +
+        (ext
+          ? "Pass a session you spawned (it must be idle); it commits the whole working tree of that session's folder. "
+          : "Defaults to THIS session — call it once your change is complete; it commits the whole working tree of the session's folder. Or pass a session you spawned (it must be idle). ") +
+        "Waits (bounded) for the run; returns status done with `notes` (the steps taken, incl. the PR URL), or running on timeout — call again to keep waiting.",
       params: {
         sessionId: {
           type: "string",
-          optional: true,
-          description: "A session you spawned. Defaults to this session.",
+          optional: !ext,
+          description: ext ? "A session you spawned." : "A session you spawned. Defaults to this session.",
         },
         timeoutSec: {
           type: "number",
@@ -526,7 +564,8 @@ export function attachSessionTools(
         },
       },
       async run(args) {
-        const id = str(args.sessionId) || caller;
+        const id = str(args.sessionId) || (ext ? "" : caller);
+        if (!id) throw new Error("sessionId is required");
         if (id !== caller) {
           const child = own(caller, id);
           const status = childStatus(manager.chatState(id), manager.sessionInfo(id), child.sent, manager.assistantWork(id));
@@ -583,14 +622,38 @@ export function attachSessionTools(
         return JSON.stringify({ sessionId: id, status: "exited" });
       },
     },
-  ];
+    ...(ext
+      ? [
+          {
+            name: "list_folders",
+            description:
+              "List the folders open in the UI (valid `folder` values for spawn_session) and the available agent harnesses.",
+            readOnly: true,
+            params: {},
+            async run() {
+              return JSON.stringify({ folders: knownFolders(), harnesses });
+            },
+          } satisfies HostTool,
+        ]
+      : []),
+    ];
+  };
 
   manager.setHostTools(
     (caller): HostToolSet => ({
       name: "agent-remote",
       instructions:
         "Tools to delegate work to other agent sessions (Claude Code or pi) that run as separate tabs the user can watch and take over.",
-      tools: toolsFor(caller),
+      tools: toolsFor({ kind: "session", id: caller }),
     }),
   );
+
+  return {
+    externalTools: (clientId, assistant) => ({
+      name: "agent-remote",
+      instructions:
+        "Start and drive agent chat sessions (Claude Code, pi, …) in agent-remote. Each runs as a tab the user can watch and take over in the agent-remote web UI. Call list_folders first to pick a folder.",
+      tools: toolsFor({ kind: "external", id: `mcp:${clientId}`, assistant }),
+    }),
+  };
 }

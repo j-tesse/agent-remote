@@ -101,6 +101,38 @@ via the `aider` launcher's shebang), always in the `diff-fenced`
 SEARCH/REPLACE edit format; your `~/.aider.conf.yml` still applies, and
 `harnesses.aider.args` adds CLI flags (e.g. `--model`).
 
+### External MCP server (e.g. OpenClaw)
+
+The session tools agents use to delegate work (`spawn_session`, `wait_session`,
+`answer_session`, `send_to_session`, `run_auto_pr`, `list_sessions`,
+`stop_session`, plus `list_folders`) can also be served to external MCP clients,
+on their own port over Streamable HTTP, behind a bearer token. Enable the `mcp`
+block in `config.json` (`./config-gen.sh` generates the token):
+
+```json
+"mcp": { "enabled": true, "port": 4001, "host": "0.0.0.0", "token": "…",
+         "clientName": "openclaw", "assistant": { "permissions": { "enabled": true } } }
+```
+
+- A client only sees and drives sessions it spawned; they appear as ordinary
+  tabs you can watch and take over.
+- `assistant` is the AI-assistant checklist its sessions start with (here:
+  auto-answer permission prompts). The client can only turn things *off* for
+  permissions, never on.
+- `host` `0.0.0.0` lets containers reach it; if a firewall is active, open the
+  port (e.g. `sudo ufw allow 4001/tcp`).
+
+OpenClaw (`openclaw.json`, OpenClaw in Docker reaching the host):
+
+```json5
+mcp: { servers: { "agent-remote": {
+  url: "http://host.docker.internal:4001/mcp",
+  transport: "streamable-http",
+  requestTimeoutMs: 660000, // wait_session / run_auto_pr block up to 10 min
+  headers: { Authorization: "Bearer <mcp.token>" },
+} } }
+```
+
 ## Contributing
 
 This is an open-source project and contributions are welcome. The most useful

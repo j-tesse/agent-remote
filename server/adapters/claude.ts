@@ -26,7 +26,7 @@ import {
   type UserDialogRequest,
   type UserDialogResult,
 } from "@anthropic-ai/claude-agent-sdk";
-import { z } from "zod";
+import { zodParam } from "../hostToolSchema.js";
 import type { HarnessConfig } from "../config.js";
 import type {
   ChatAction,
@@ -45,7 +45,6 @@ import type {
   ChatSession,
   ChatSessionHandlers,
   HarnessAdapter,
-  HostToolParam,
   HostToolSet,
   SessionOptions,
 } from "./types.js";
@@ -338,28 +337,6 @@ export function createClaudeAdapter(
       return new ClaudeChatSession(opts, cfg.env, localCli);
     },
   };
-}
-
-export function zodParam(p: HostToolParam): z.ZodType {
-  let t: z.ZodType =
-    p.type === "number"
-      ? z.number()
-      : p.type === "boolean"
-        ? z.boolean()
-        : p.type === "object" && p.values
-          ? z.record(z.string(), zodParam({ ...p.values, optional: false }))
-          : p.type === "object"
-          ? // Strict: an unknown key should fail loudly, not be silently stripped.
-            z.strictObject(
-              Object.fromEntries(
-                Object.entries(p.properties ?? {}).map(([k, q]) => [k, zodParam(q)]),
-              ),
-            )
-          : p.enum?.length
-            ? z.enum(p.enum as [string, ...string[]])
-            : z.string();
-  t = t.describe(p.description);
-  return p.optional ? t.optional() : t;
 }
 
 /** SDK name of a host tool (`mcp__<server>__<tool>`). */
