@@ -10,12 +10,25 @@ export interface ContentPointer {
   path: string;
 }
 
+/** A published snapshot of an artifact, public at `/p/<id>`. */
+export interface PublishedPage extends ContentPointer {
+  id: string;
+  folder: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Cap on one published page (assets inlined). */
+export const MAX_PUBLISH_BYTES = 50 * 1024 * 1024;
+
 export interface ContentType {
   label: string;
   pointer: "file" | "folder";
   /** Lowercase, with the dot. Empty for folder pointers. */
   extensions: string[];
   defaultName: string;
+  /** Renders to a standalone web page, so it can be made public (server/publish.ts). */
+  publishable?: true;
   /** Appended to the agent's system prompt. */
   instructions(path: string): string;
 }
@@ -53,6 +66,7 @@ export const CONTENT_TYPES: Record<ContentMediaType, ContentType> = {
     pointer: "file",
     extensions: [".html", ".htm"],
     defaultName: "lesson.html",
+    publishable: true,
     instructions: (path) => {
       const kit = learnKitDir(path);
       return [
@@ -79,6 +93,7 @@ export const CONTENT_TYPES: Record<ContentMediaType, ContentType> = {
     pointer: "folder",
     extensions: [],
     defaultName: "dashboard/",
+    publishable: true,
     instructions: (dir) =>
       [
         "# Co-create mode: data dashboard",

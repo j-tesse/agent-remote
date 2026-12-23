@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { writeClipboard } from "./clipboard";
 import type {
   AgentRun,
   AssistantDecision,
@@ -347,34 +348,6 @@ function ToolPart({
       )}
     </details>
   );
-}
-
-/** Clipboard write that also works over plain http (LAN access), where
- * navigator.clipboard is undefined outside a secure context. */
-async function writeClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // fall through to the legacy path
-  }
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.setAttribute("readonly", "");
-  ta.style.position = "fixed";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  ta.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  ta.remove();
-  return ok;
 }
 
 // Strings, not JSX: the code-block buttons are injected into marked's HTML.

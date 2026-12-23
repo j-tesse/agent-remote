@@ -14,10 +14,15 @@ export function withDoctype(html: string): string {
   return /^\s*<!doctype\s/i.test(html) ? html : `<!doctype html>\n${html}`;
 }
 
-export async function exportStandalone(folder: string, pointer: ContentPointer): Promise<void> {
+/** The page as one self-contained document (what Export saves and Share publishes). */
+export async function buildStandalone(folder: string, pointer: ContentPointer): Promise<string> {
   const page = await fetchPage(folder, pointer.path);
   // No bootstrap: that's preview-only scaffolding.
-  downloadHtml(await inlinePage(page, folder, pointer), exportFileName(pointer.path));
+  return withDoctype(await inlinePage(page, folder, pointer));
+}
+
+export async function exportStandalone(folder: string, pointer: ContentPointer): Promise<void> {
+  downloadHtml(await buildStandalone(folder, pointer), exportFileName(pointer.path));
 }
 
 /** Save `html` as a download named `name`. */

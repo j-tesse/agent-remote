@@ -4456,6 +4456,32 @@ button.auto-press::after {
   white-space: pre-wrap;
 }
 
+/* Share dialog (reuses the resume-dialog shell). */
+.share-dialog .resume-dialog-body {
+  padding: 12px 14px;
+}
+.share-url {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.share-url .login-input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.share-url a.settings-logout {
+  text-decoration: none;
+}
+.settings-public-link {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+}
+
 /* Learn page: phone frame */
 .learn-phone-device,
 .learn-phone-screen {

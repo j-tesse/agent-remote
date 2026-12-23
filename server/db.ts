@@ -7,7 +7,7 @@ import type {
   ViewState,
 } from "../shared/protocol.js";
 import { expandHome, normalizeFolder } from "./paths.js";
-import { validatePointer, type ContentPointer } from "../shared/content.js";
+import { validatePointer, type ContentPointer, type PublishedPage } from "../shared/content.js";
 
 // The project's only persistence layer: folders, user accounts, login sessions,
 // command log, and resumable chat sessions all survive restarts here (live PTYs
@@ -140,6 +140,19 @@ db.exec(
    )`,
 );
 
+// Public co-create artifacts; the snapshots live in data/published/<id>.html.
+db.exec(
+  `CREATE TABLE IF NOT EXISTS published_pages (
+     id TEXT PRIMARY KEY,
+     folder TEXT NOT NULL,
+     path TEXT NOT NULL,
+     media_type TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL,
+     UNIQUE (folder, path, media_type)
+   )`,
+);
+
 const listStmt = db.prepare(
   "SELECT path, last_used_at AS lastUsedAt FROM folders ORDER BY last_used_at DESC",
 );
@@ -253,6 +266,29 @@ export function frequentCommands(cwd: string, limit: number): string[] {
     (r) => r.command,
   );
 }
+
+// --- published pages -------------------------------------------------------
+
+const PUBLISHED_COLS =
+  "id, folder, path, media_type AS mediaType, created_at AS createdAt, updated_at AS updatedAt";
+const listPublishedStmt = db.prepare(
+  `SELECT ${PUBLISHED_COLS} FROM published_pages ORDER BY updated_at DESC`,
+);
+const getPublishedStmt = db.prepare(`SELECT ${PUBLISHED_COLS} FROM published_pages WHERE id = ?`);
+const upsertPublishedStmt = db.prepare(
+  `INSERT INTO published_pages (id, folder, path, media_type, created_at, updated_at)
+   VALUES (@id, @folder, @path, @mediaType, @createdAt, @updatedAt)
+   ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at`,
+);
+const removePublishedStmt = db.prepare("DELETE FROM published_pages WHERE id = ?");
+
+/** Row store behind server/publish.ts. */
+export const publishedStore = {
+  list: () => listPublishedStmt.all() as PublishedPage[],
+  get: (id: string) => getPublishedStmt.get(id) as PublishedPage | undefined,
+  upsert: (page: PublishedPage) => void upsertPublishedStmt.run(page),
+  remove: (id: string) => void removePublishedStmt.run(id),
+};
 
 // --- resumable chat sessions -----------------------------------------------
 

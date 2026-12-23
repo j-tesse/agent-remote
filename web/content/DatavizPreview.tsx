@@ -4,6 +4,7 @@ import { vizPage } from "../../shared/content";
 import { fetchPage, inlinePage } from "./learn/inline";
 import { scrollBootstrap, useScrollKeep } from "./learn/scrollKeep";
 import { downloadHtml, exportFileName } from "./learn/exportHtml";
+import { ShareButton } from "./ShareButton";
 import { isVizReady, vizBootstrap, vizMessage, type VizPayload } from "./dataviz/bridge";
 
 /** `/api/dataviz` response (server/dataviz.ts `VizResult`). */
@@ -95,15 +96,15 @@ export function DatavizPreview({ client, sessionId, folder, pointer }: ContentVi
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // The data is baked in: the result opens anywhere, as of this run.
+  const buildStandalone = async () =>
+    inlinePage(await fetchPage(folder, page), folder, { mediaType: pointer.mediaType, path: page }, {
+      bootstrap: vizBootstrap(data.current ?? { text: "", at: Date.now() }),
+    });
+
   const onExport = () => {
     setExporting(true);
-    fetchPage(folder, page)
-      .then((html) =>
-        inlinePage(html, folder, { mediaType: pointer.mediaType, path: page }, {
-          // The data is baked in: the export opens anywhere, as of this run.
-          bootstrap: vizBootstrap(data.current ?? { text: "", at: Date.now() }),
-        }),
-      )
+    buildStandalone()
       .then((html) => downloadHtml(html, exportFileName(pointer.path)))
       .catch((err: unknown) => setPageError((err as Error).message))
       .finally(() => setExporting(false));
@@ -141,6 +142,14 @@ export function DatavizPreview({ client, sessionId, folder, pointer }: ContentVi
           >
             {exporting ? "Exporting…" : "Export"}
           </button>
+          <ShareButton
+            folder={folder}
+            pointer={pointer}
+            // Never publish a dashboard without its data.
+            disabled={doc === null || !data.current}
+            build={buildStandalone}
+            note="The data script's full output is embedded in the page, including fields it doesn't display."
+          />
         </div>
       </div>
       {result && !result.ok && (
