@@ -10,8 +10,9 @@ import {
   ASSISTANT_PARAM,
   describeRequest,
   answerAction,
+  externalAssistant,
 } from "./sessionTools.js";
-import { zodParam } from "./adapters/claude.js";
+import { zodParam } from "./hostToolSchema.js";
 import { SessionManager } from "./sessions/manager.js";
 import { emptyChatState } from "../shared/chat.js";
 import type { AssistantTrace, ChatMessage, ChatState, ChatUiRequest } from "../shared/protocol.js";
@@ -344,5 +345,21 @@ describe("autoPrRunNotes", () => {
   });
   it("empty for a gone session", () => {
     expect(autoPrRunNotes(undefined, 0)).toEqual([]);
+  });
+});
+
+describe("externalAssistant (operator base for external MCP clients)", () => {
+  it("lets the operator enable permissions (an agent overlay can't)", () => {
+    const a = externalAssistant({ permissions: { enabled: true }, autoPr: { enabled: true } });
+    expect(a.permissions.enabled).toBe(true);
+    expect(a.autoPr.enabled).toBe(true);
+    expect(() => overlayAssistant(emptyChatState().assistant, { permissions: { enabled: true } })).toThrow();
+    // …and the agent's overlay on top of it can still only switch it off.
+    expect(() => overlayAssistant(a, { permissions: { enabled: true } })).toThrow();
+    expect(overlayAssistant(a, { permissions: { enabled: false } }).permissions.enabled).toBe(false);
+  });
+  it("falls back to all-off on junk or absence", () => {
+    expect(externalAssistant(undefined)).toEqual(emptyChatState().assistant);
+    expect(externalAssistant({ bogus: {} })).toEqual(emptyChatState().assistant);
   });
 });

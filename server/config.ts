@@ -42,6 +42,23 @@ export interface TokenUsageConfig {
   pricing?: { label: string; inputPerM: number; outputPerM: number } | null;
 }
 
+/** Standalone MCP server exposing the session host tools to external clients
+ * (e.g. OpenClaw). See server/mcpServer.ts. */
+export interface McpConfig {
+  enabled: boolean;
+  /** Default 4001. */
+  port?: number;
+  /** Bind address. Default "0.0.0.0" (clients in containers reach the host). */
+  host?: string;
+  /** Required bearer token; empty → the server doesn't start. */
+  token: string;
+  /** Owner identity of sessions this client spawns (`mcp:<clientName>`). */
+  clientName?: string;
+  /** Base AI-assistant checklist for its spawns (overlay over all-off). Operator
+   * set, so unlike an agent's overlay it may enable permissions. */
+  assistant?: unknown;
+}
+
 export interface Config {
   harnesses: {
     claude: HarnessConfig;
@@ -67,6 +84,7 @@ export interface Config {
   server?: {
     port?: number;
   };
+  mcp?: McpConfig;
 }
 
 const CONFIG_PATH = resolve(process.cwd(), "config.json");

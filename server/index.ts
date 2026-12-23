@@ -73,7 +73,8 @@ import { attachSuggestions } from "./suggestions.js";
 import { attachModelNames } from "./modelNames.js";
 import { attachTurnRouter } from "./turnRouter.js";
 import { attachContinuity } from "./continuity.js";
-import { attachSessionTools } from "./sessionTools.js";
+import { attachSessionTools, externalAssistant } from "./sessionTools.js";
+import { startMcpServer } from "./mcpServer.js";
 import type {
   ChatImageRef,
   ClientMessage,
@@ -129,7 +130,14 @@ attachContinuity(manager);
 
 // Host tools: agents (claude) can spawn and drive other chat sessions as
 // ordinary tabs, rate-limited globally. See server/sessionTools.ts.
-attachSessionTools(manager, () => listFolders().map((f) => f.path));
+const sessionTools = attachSessionTools(manager, () => listFolders().map((f) => f.path));
+
+// The same tools for external MCP clients (OpenClaw), on their own port.
+if (config.mcp?.enabled) {
+  const mcp = config.mcp;
+  const assistant = externalAssistant(mcp.assistant);
+  startMcpServer(mcp, () => sessionTools.externalTools(mcp.clientName || "external", assistant));
+}
 
 const harnesses: HarnessInfo[] = [...adapters.values()].map((a) => ({
   id: a.id,
