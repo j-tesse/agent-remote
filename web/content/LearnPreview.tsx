@@ -3,7 +3,8 @@ import type { ContentViewProps } from "./index";
 import { fetchPage, inlinePage } from "./learn/inline";
 import { PhoneFrame } from "./learn/PhoneFrame";
 import { scrollBootstrap, useScrollKeep } from "./learn/scrollKeep";
-import { exportStandalone } from "./learn/exportHtml";
+import { buildStandalone, exportStandalone } from "./learn/exportHtml";
+import { ShareButton } from "./ShareButton";
 
 const PHONE_KEY = "agent-remote.learnPhone";
 
@@ -76,6 +77,12 @@ export function LearnPreview({ client, sessionId, folder, pointer }: ContentView
           >
             {exporting ? "Exporting…" : "Export"}
           </button>
+          <ShareButton
+            folder={folder}
+            pointer={pointer}
+            disabled={doc === null || empty}
+            build={() => buildStandalone(folder, pointer)}
+          />
         </div>
       </div>
       <div className="cocreate-preview-body cocreate-learn-body">

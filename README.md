@@ -101,6 +101,15 @@ via the `aider` launcher's shebang), always in the `diff-fenced`
 SEARCH/REPLACE edit format; your `~/.aider.conf.yml` still applies, and
 `harnesses.aider.args` adds CLI flags (e.g. `--model`).
 
+### Sharing co-created pages
+
+Mobile learning pages and data dashboards have a **Share** button in their
+preview. It publishes a snapshot at `/p/<random id>` that anyone with the link
+can open without logging in. Later edits stay private until you press
+**Update**; **Unpublish** (there or in Settings) kills the link. Links use the
+address you have the app open at, so open it via its public address to share
+outside your network.
+
 ### External MCP server (e.g. OpenClaw)
 
 The session tools agents use to delegate work (`spawn_session`, `wait_session`,

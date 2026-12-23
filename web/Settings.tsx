@@ -5,6 +5,9 @@ import {
   fetchSudoStatus,
   saveSudoPassword,
 } from "./auth";
+import type { PublishedPage } from "../shared/content";
+import { listPublished, publicUrl, unpublish } from "./published";
+import { relativeTime } from "./time";
 
 /** Gear button in the sidebar header; opens the settings page. */
 export function SettingsButton({
@@ -64,6 +67,10 @@ export function SettingsPage({
         <section className="system-card">
           <label className="field-label">Sudo password</label>
           <SudoPasswordForm />
+        </section>
+        <section className="system-card">
+          <label className="field-label">Public pages</label>
+          <PublicPages />
         </section>
       </div>
     </div>
@@ -218,5 +225,54 @@ function SudoPasswordForm() {
         )}
       </div>
     </form>
+  );
+}
+
+/** Every public artifact, so one can be withdrawn without its session or folder. */
+function PublicPages() {
+  const [pages, setPages] = useState<PublishedPage[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    listPublished()
+      .then(setPages)
+      .catch((err: unknown) => setError((err as Error).message));
+  }, []);
+
+  const remove = (id: string) => {
+    setError(null);
+    unpublish(id)
+      .then(() => setPages((list) => list?.filter((p) => p.id !== id) ?? null))
+      .catch((err: unknown) => setError((err as Error).message));
+  };
+
+  return (
+    <div className="settings-form">
+      <p className="settings-note">
+        {pages?.length
+          ? "Anyone with the link can open these, no login needed."
+          : pages
+            ? "Nothing is public. Share a co-created page from its preview."
+            : "…"}
+      </p>
+      {pages?.map((p) => (
+        <div key={p.id} className="settings-account">
+          <a
+            className="settings-public-link"
+            href={publicUrl(p.id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={p.folder + p.path}
+          >
+            {p.path}
+          </a>
+          <span className="settings-note">{relativeTime(p.updatedAt)}</span>
+          <button className="settings-logout" onClick={() => remove(p.id)}>
+            Unpublish
+          </button>
+        </div>
+      ))}
+      {error && <p className="login-error">{error}</p>}
+    </div>
   );
 }

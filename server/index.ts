@@ -23,6 +23,7 @@ import {
   closeDb,
   getModelNames,
   setModelNames,
+  publishedStore,
 } from "./db.js";
 import { recordChatRenders, forgetChatRenders } from "./chatLog.js";
 import {
@@ -42,7 +43,8 @@ import {
   parseRange,
 } from "./files.js";
 import { mediaTypeFor } from "../shared/media.js";
-import { validatePointer } from "../shared/content.js";
+import { MAX_PUBLISH_BYTES, validatePointer } from "../shared/content.js";
+import { createPublisher, PUBLIC_HEADERS, PUBLIC_PREFIX } from "./publish.js";
 import { attachContentWatch } from "./content.js";
 import { scaffoldContent } from "./contentScaffold.js";
 import { runViz } from "./dataviz.js";
@@ -91,6 +93,7 @@ const DEV = process.argv.includes("--dev");
 const config = loadConfig();
 const adapters = buildAdapters(config);
 const manager = new SessionManager(adapters);
+const publisher = createPublisher(resolve(process.cwd(), "data/published"), publishedStore);
 const PORT = config.server?.port ?? 4000;
 
 // Best-effort LLM assist: poll the configured endpoint's health in the
@@ -438,6 +441,47 @@ function routeAfterAuth(req: IncomingMessage, res: ServerResponse): void {
     );
     return;
   }
+  // Public artifact: deliberately the one content route without auth.
+  if (pathname.startsWith(PUBLIC_PREFIX) && (req.method === "GET" || req.method === "HEAD")) {
+    void publisher.load(pathname.slice(PUBLIC_PREFIX.length)).then((html) => {
+      if (!html) {
+        res.statusCode = 404;
+        res.setHeader("content-type", "text/plain");
+        return res.end("This page doesn't exist or is no longer public.");
+      }
+      for (const [k, v] of Object.entries(PUBLIC_HEADERS)) res.setHeader(k, v);
+      res.setHeader("content-length", String(html.length));
+      res.end(req.method === "HEAD" ? undefined : html);
+    });
+    return;
+  }
+  // Manage public artifacts: list / publish-or-update (body = the page) / unpublish.
+  if (pathname === "/api/published") {
+    if (!authedUser(req, config)) return sendUnauthorized(res);
+    const params = new URL(url, "http://x").searchParams;
+    if (req.method === "GET") return sendJson(res, publisher.list());
+    if (req.method === "DELETE") {
+      void publisher.unpublish(params.get("id") ?? "").then(
+        () => sendJson(res, { ok: true }),
+        (err: unknown) => sendJsonError(res, 500, (err as Error).message),
+      );
+      return;
+    }
+    if (req.method === "PUT") {
+      const cwd = params.get("cwd") ?? "";
+      if (!listFolders().some((f) => f.path === cwd))
+        return sendJsonError(res, 400, "Unknown folder.");
+      const pointer = validatePointer({ mediaType: params.get("type"), path: params.get("path") });
+      if (!pointer) return sendJsonError(res, 400, "Invalid artifact.");
+      void readBinaryBody(req, MAX_PUBLISH_BYTES, "Page is too large.")
+        .then((html) => publisher.publish(cwd, pointer, html))
+        .then(
+          (page) => sendJson(res, page),
+          (err: unknown) => sendJsonError(res, 400, (err as Error).message),
+        );
+      return;
+    }
+  }
   if (pathname === "/api/file") {
     if (!authedUser(req, config)) return sendUnauthorized(res);
     const params = new URL(url, "http://x").searchParams;
@@ -660,14 +704,18 @@ function readTextBody(req: IncomingMessage): Promise<string> {
 // Read a raw binary request body (POST /api/upload), capped so one upload can't
 // exhaust memory. Unlike readTextBody it never coerces to a string (which would
 // corrupt image bytes).
-function readBinaryBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
+function readBinaryBody(
+  req: IncomingMessage,
+  maxBytes: number,
+  tooLarge = "Image is too large.",
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size > maxBytes) {
-        reject(new Error("Image is too large."));
+        reject(new Error(tooLarge));
         req.destroy();
         return;
       }
